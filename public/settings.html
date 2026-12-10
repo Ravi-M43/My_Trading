@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>My Trading</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/app.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"}catch(e){}</script></head>
+<body><main id="app"></main>
+<script src="/assets/common.js"></script>
+<script>
+const A=App,{$,esc}=A;
+A.init('settings').then(build);
+function build(s){
+  $('#app').innerHTML=`<div class="page-h"><div><h1>Settings</h1><div class="sub">Saved in <b>appsettings.json</b> in the application folder</div></div></div><div class="set">
+  <form class="card" id="f1"><h3>Profile &amp; Dhan connection</h3>
+   <div class="f"><label>Your name</label><input id="name" value="${esc(s.name)}" placeholder="e.g. Rahul" maxlength="40" autocomplete="off"></div>
+   <div class="f"><label>Dhan Client ID</label><input id="cid" value="${esc(s.clientId)}" placeholder="Numeric client ID from your Dhan profile" inputmode="numeric" autocomplete="off"></div>
+   <div class="f"><label>Dhan Access Token (API key)</label><input id="tok" type="password" placeholder="${s.tokenSet?'Saved ('+esc(s.tokenHint)+') - leave blank to keep':'Paste your access token'}" autocomplete="off"></div>
+   <div class="f"><label>Default chart type</label><select id="ct"><option value="line" ${s.defaultChart==='line'?'selected':''}>Line (area)</option><option value="candle" ${s.defaultChart==='candle'?'selected':''}>Candlesticks</option></select></div>
+   <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="save">Save settings</button><button type="button" class="btn o" id="test">Test Dhan connection</button>${s.tokenSet?'<button type="button" class="btn gh" id="clr">Remove token</button>':''}</div>
+   <div id="res"></div><p class="note">Dhan access tokens expire (usually after 24 hours). Paste the new token here whenever you generate one. Live prices need the Dhan Data API plan; without it the app shows delayed Yahoo prices and tells you so.</p></form>
+  <form class="card" id="f2"><h3>Change password</h3>
+   <div class="f"><label>Current password</label><input id="cur" type="password" autocomplete="current-password" required></div>
+   <div class="two"><div class="f"><label>New password</label><input id="n1" type="password" autocomplete="new-password" minlength="8" required></div><div class="f"><label>Confirm new password</label><input id="n2" type="password" autocomplete="new-password" minlength="8" required></div></div>
+   <button class="btn">Update password</button></form></div>`;
+  $('#f1').onsubmit=async e=>{e.preventDefault();const b=$('#save');b.disabled=true;
+    const body={userName:$('#name').value,dhanClientId:$('#cid').value,defaultChart:$('#ct').value};if($('#tok').value.trim())body.dhanAccessToken=$('#tok').value;
+    try{const r=await A.api('/settings',{method:'POST',body});A.LS.s('brand',r.brand);A.applyBrand(r.brand);A.toast(r.persisted?'Settings saved':'Saved for now, but appsettings.json could not be written (read-only disk). See README.',r.persisted?'ok':'err');
+      const n=await A.api('/settings');build(n)}catch(er){A.toast(er.message,'err');b.disabled=false}};
+  $('#test').onclick=async()=>{const r=$('#res');r.innerHTML='<p class="note">Testing…</p>';
+    try{const p=await A.api('/api/profile');const rows=Object.entries(p).filter(([k,v])=>typeof v!=='object').slice(0,8);
+      r.innerHTML='<div class="banner" style="margin:14px 0 0;background:var(--upbg);border-color:transparent;color:var(--up)">Connected to Dhan successfully.</div><div class="kv">'+rows.map(([k,v])=>'<span>'+esc(k)+'</span><b>'+esc(v)+'</b>').join('')+'</div>'}
+    catch(er){r.innerHTML='<div class="banner err" style="margin:14px 0 0">'+esc(er.message)+'</div>'}};
+  const c=$('#clr');if(c)c.onclick=async()=>{if(!await A.confirmDialog({title:'Remove access token?',ok:'Remove',cls:'r'}))return;await A.api('/settings',{method:'POST',body:{clearToken:true}});A.toast('Token removed');build(await A.api('/settings'))};
+  $('#f2').onsubmit=async e=>{e.preventDefault();if($('#n1').value!==$('#n2').value)return A.toast('New passwords do not match.','err');
+    try{const r=await A.api('/settings/password',{method:'POST',body:{current:$('#cur').value,next:$('#n1').value}});A.toast(r.persisted?'Password updated':'Password updated for this session only (appsettings.json not writable)',r.persisted?'ok':'err');$('#f2').reset()}catch(er){A.toast(er.message,'err')}};
+}
+</script></body></html>

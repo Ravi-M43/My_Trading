@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>My Trading</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/app.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"}catch(e){}</script></head>
+<body><main id="app"></main>
+<script src="/assets/common.js"></script>
+<script>
+const A=App,{$,esc,inr}=A;
+let loaded=false,error=null;
+A.init('trades');
+async function load(){try{await A.loadData(['trades']);error=A.D.err}catch(e){error=e.message}loaded=true;render()}
+function render(){
+  const R=A.D.trades;
+  $('#app').innerHTML=`<div class="page-h"><div><h1>Trades</h1><div class="sub">${R.length} executed trade${R.length===1?'':'s'} today</div></div></div>${error?'<div class="banner err">'+esc(error)+'</div>':''}
+  ${loaded?A.tbl([{h:'Time',f:r=>esc((r.createTime||'').slice(11,19)||'—')},{h:'Instrument',f:r=>A.nm(r)},{h:'Side',f:A.side},{h:'Product',f:r=>esc(r.productType)},{h:'Qty',r:1,f:r=>r.tradedQuantity},{h:'Traded price',r:1,f:r=>inr(r.tradedPrice)},{h:'Value',r:1,f:r=>inr(r.tradedQuantity*r.tradedPrice)}],R,['No trades today','Executed trades will appear here.']):'<div class="card"><div class="sk" style="height:120px"></div></div>'}`;
+}
+render();load();A.every(load,20000);
+</script></body></html>

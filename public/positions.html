@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>My Trading</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/app.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"}catch(e){}</script></head>
+<body><main id="app"></main>
+<script src="/assets/common.js"></script>
+<script>
+const A=App,{$,esc,inr,num2,sgn,pct,cl}=A;
+let loaded=false,error=null;
+A.init('positions');
+async function load(){try{await A.loadData(['positions']);error=A.D.err}catch(e){error=e.message}loaded=true;render()}
+function render(){
+  const P=A.posRows(),tot=P.reduce((a,p)=>a+p.tot,0),open=P.filter(p=>p.q).length;
+  $('#app').innerHTML=`<div class="page-h"><div><h1>Positions</h1><div class="sub">Today's intraday and F&amp;O positions</div></div></div>${error?'<div class="banner err">'+esc(error)+'</div>':''}
+  <div class="grid g4" style="margin-bottom:22px"><div class="card kpi"><div class="k">Total P&amp;L today</div><div class="v num ${cl(tot)}">${sgn(tot)}${inr(Math.abs(tot))}</div></div><div class="card kpi"><div class="k">Open positions</div><div class="v">${open}</div></div></div>
+  ${loaded?A.tbl([{h:'Instrument',f:r=>A.nm(r)},{h:'Product',f:r=>'<span class="chip">'+esc(r.productType)+'</span>'},{h:'Net qty',r:1,f:r=>r.q},{h:'Avg price',r:1,f:r=>r.cost?num2(r.cost):'—'},{h:'LTP',r:1,f:r=>A.quote(r.exchangeSegment,r.securityId)},{h:'P&amp;L',r:1,f:r=>A.plc(r.tot)},{h:'',r:1,f:r=>r.q?'<button class="btn r sm" data-exit="'+esc([r.securityId,r.exchangeSegment,r.productType,r.q,r.tradingSymbol].join('|'))+'">Exit</button>':''}],P,['No positions today','Your intraday and F&amp;O positions appear here.'],r=>A.goAttr(r.exchangeSegment,r.securityId,r.tradingSymbol)):'<div class="card"><div class="sk" style="height:120px"></div></div>'}`;
+}
+$('#app').addEventListener('click',async e=>{const b=e.target.closest('[data-exit]');if(!b)return;const[id,seg,prod,q,sym]=b.dataset.exit.split('|'),n=Math.abs(+q),sd=+q>0?'SELL':'BUY';
+  if(!await A.confirmDialog({title:'Exit position',lines:[['Instrument',sym],['Action',sd+' '+n+' at market'],['Product',prod]],ok:'Place '+sd+' order',cls:sd==='BUY'?'g':'r',note:'This places a real order with Dhan.'}))return;
+  b.disabled=true;try{const r=await A.api('/api/orders',{method:'POST',body:{transactionType:sd,exchangeSegment:seg,productType:prod,orderType:'MARKET',validity:'DAY',securityId:id,quantity:n,price:0,triggerPrice:0}});A.toast('Exit order '+(r.orderStatus||'sent'),'ok');setTimeout(load,900)}catch(er){A.toast(er.message,'err');b.disabled=false}});
+render();load();A.onTick(render);A.every(load,20000);
+</script></body></html>

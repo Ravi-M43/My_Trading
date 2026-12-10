@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>My Trading</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/app.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"}catch(e){}</script></head>
+<body><div class="auth"><div class="card"><div class="logo" id="lg">M</div><h1 id="t">Welcome back</h1><p class="sub" id="s" style="margin:6px 0 22px">Sign in to continue</p>
+<form id="f" autocomplete="on"><div class="f"><label for="p1" id="l1">Password</label><input id="p1" type="password" autocomplete="current-password" required autofocus></div>
+<div class="f" id="w2" style="display:none"><label for="p2">Confirm password</label><input id="p2" type="password" autocomplete="new-password"></div>
+<div id="err" class="banner err" style="display:none"></div><button class="btn" style="width:100%;padding:13px" id="go">Sign in</button></form>
+<p class="note" id="n" style="display:none">First time here: create a password (at least 8 characters). You can change it later in Settings.</p></div></div>
+<script>
+const $=s=>document.querySelector(s);
+try{const b=localStorage.getItem('brand');if(b){$('#lg').textContent=b[0].toUpperCase();document.title=b}}catch(e){}
+let setup=false;
+const next=()=>{const n=new URLSearchParams(location.search).get('next')||'/';return n.startsWith('/')&&!n.startsWith('//')?n:'/'};
+function showErr(m){const e=$('#err');e.textContent=m;e.style.display=m?'block':'none'}
+fetch('/auth/status').then(r=>r.json()).then(s=>{
+  if(s.authed){location.replace(next());return}
+  if(s.name){$('#lg').textContent=s.name[0].toUpperCase();document.title=s.name}
+  setup=s.setupRequired;
+  if(setup){$('#t').textContent='Create your password';$('#s').textContent='Protect your trading console';$('#l1').textContent='New password';$('#p1').autocomplete='new-password';$('#w2').style.display='block';$('#p2').required=true;$('#go').textContent='Create password & continue';$('#n').style.display='block'}
+}).catch(()=>showErr('Cannot reach the server.'));
+$('#f').onsubmit=async e=>{e.preventDefault();showErr('');const p=$('#p1').value;
+  if(setup&&p!==$('#p2').value)return showErr('Passwords do not match.');
+  $('#go').disabled=true;
+  try{const r=await fetch(setup?'/auth/setup':'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.errorMessage||'Failed');location.replace(next())}
+  catch(er){showErr(er.message);$('#go').disabled=false}};
+</script></body></html>

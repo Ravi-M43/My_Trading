@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>My Trading</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/app.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"}catch(e){}</script></head>
+<body><main id="app"></main>
+<script src="/assets/lightweight-charts.js"></script>
+<script src="/assets/common.js"></script>
+<script>
+const A = App, { $, $$, esc, inr, num2, sgn, pct, cl } = A;
+const qs = new URLSearchParams(location.search);
+const ins = { seg: qs.get('seg') || '', id: qs.get('id') || '', sym: qs.get('sym') || '' };
+const KEY = A.K(ins.seg, ins.id);
+const RLAB = { '1D': 'Today', '1W': '1 week', '1M': '1 month', '6M': '6 months', '1Y': '1 year', '5Y': '5 years' };
+let side = 'BUY', rangeKey = '1D', ctype = 'line', ind = { vol: true, sma20: false, sma50: false };
+let chart = null, series = null, lastC = null, chartSrc = '', chartTok = 0, ready = false, inWatch = false;
+
+if (!/^[A-Za-z0-9_]+$/.test(ins.seg) || !/^[A-Za-z0-9]+$/.test(ins.id)) {
+  A.init('');
+  document.getElementById('app').innerHTML = '<div class="card empty"><h3>Instrument not found</h3>Use the search box to pick a stock.</div>';
+} else {
+  A.watch([ins]);
+  A.init('').then(s => { ctype = s.defaultChart === 'candle' ? 'candle' : 'line'; build(); });
+}
+
+const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+function build() {
+  const h = hue(ins.sym || 'X');
+  document.title = ins.sym + ' · ' + (A.LS.g('brand') || 'My Trading');
+  $('#app').innerHTML = `<div class="crumb"><button class="back" id="back">← Back</button><span>Stocks › <b>${esc(ins.sym)}</b></span></div>
+  <div class="sp-head"><div class="av" style="background:hsl(${h} 70% 93%);color:hsl(${h} 55% 32%)">${esc((ins.sym || '?')[0])}</div><div class="sp-title"><h1>${esc(ins.sym)}</h1><div class="sub">${esc(ins.seg.replace('_', ' '))}<span id="src"></span></div></div><button class="btn o" id="star">☆ Add to watchlist</button></div>
+  <div class="sp-grid"><div class="sp-main">
+   <div class="card" id="chartcard"><div class="px-row"><div class="px num" id="tpx">—</div><div class="num" id="tchg"></div></div>
+    <div class="ctl"><div class="rg" id="rngs">${Object.keys(RLAB).map(k => `<button data-r="${k}" class="${k === rangeKey ? 'on' : ''}">${k}</button>`).join('')}</div>
+     <div style="display:flex;gap:10px;flex-wrap:wrap"><div class="rg" id="ctp"><button data-c="line" class="${ctype === 'line' ? 'on' : ''}">Line</button><button data-c="candle" class="${ctype === 'candle' ? 'on' : ''}">Candles</button></div>
+      <div class="rg ind" id="inds"><button data-i="vol" class="${ind.vol ? 'on' : ''}">Volume</button><button data-i="sma20">SMA 20</button><button data-i="sma50">SMA 50</button><button id="fs">⛶ Full screen</button></div></div></div>
+    <div class="sub num" id="cinfo" style="min-height:18px;margin:6px 0"></div><div id="chart"></div></div>
+   <div class="card"><h3>Performance</h3><div id="perf"></div></div>
+   <div class="card" id="posbox" style="display:none"></div><div class="card" id="ordbox" style="display:none"></div>
+  </div><aside class="sp-side"><div class="card ord" id="ordcard">
+    <div class="seg"><button class="b" id="sb">BUY</button><button class="s" id="ss">SELL</button></div>
+    <div class="two"><div><label for="tp">Product</label><select id="tp"><option value="INTRADAY">Intraday</option><option value="CNC">Delivery</option><option value="MARGIN">Margin (F&amp;O)</option></select></div><div><label for="to">Order type</label><select id="to"><option value="MARKET">Market</option><option value="LIMIT">Limit</option><option value="STOP_LOSS">Stop loss</option><option value="STOP_LOSS_MARKET">SL-Market</option></select></div></div>
+    <div class="two"><div><label for="tq">Quantity</label><input id="tq" type="number" min="1" step="1" value="1"></div><div><label for="tpr">Price</label><input id="tpr" type="number" step="0.05" min="0" value="0"></div></div>
+    <div class="two"><div><label for="ttr">Trigger price</label><input id="ttr" type="number" step="0.05" min="0" value="0"></div><div><label for="tv">Validity</label><select id="tv"><option>DAY</option><option>IOC</option></select></div></div>
+    <div class="est"><span>Approx. value</span><b class="num" id="tev">—</b></div>
+    <div class="bal"><span>Available balance</span><b class="num" id="tbal">—</b></div>
+    <button id="tgo"></button></div></aside></div>
+  <div class="mbar"><button class="btn g" id="mb">Buy</button><button class="btn r" id="ms">Sell</button></div>`;
+  ready = true;
+  applySide();
+  $('#back').onclick = () => { if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back(); else location.href = '/'; };
+  $('#sb').onclick = () => { side = 'BUY'; applySide(); }; $('#ss').onclick = () => { side = 'SELL'; applySide(); };
+  const jump = sd => { side = sd; applySide(); $('#ordcard').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  $('#mb').onclick = () => jump('BUY'); $('#ms').onclick = () => jump('SELL');
+  $('#star').onclick = toggleWatch;
+  $('#rngs').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; rangeKey = b.dataset.r; $$('#rngs button').forEach(x => x.classList.toggle('on', x === b)); loadChart(); };
+  $('#ctp').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; ctype = b.dataset.c; $$('#ctp button').forEach(x => x.classList.toggle('on', x === b)); if (lastC) drawChart(false); };
+  $('#inds').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'fs') { const el = $('#chartcard'); if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); return; }
+    const k = b.dataset.i; ind[k] = !ind[k]; b.classList.toggle('on', ind[k]); if (lastC) drawChart(false);
+  };
+  ['tq', 'tpr', 'to'].forEach(i => $('#' + i).oninput = update);
+  $('#tgo').onclick = placeOrder;
+  A.api('/watchlist').then(w => { inWatch = w.some(x => x.seg === ins.seg && x.id === ins.id); $('#star').textContent = inWatch ? '★ In watchlist' : '☆ Add to watchlist'; }).catch(() => {});
+  loadChart(); loadPos(); A.onTick(update); A.every(loadPos, 20000); A.every(() => loadChart(true), 30000);
+  update();
+}
+async function toggleWatch() {
+  try {
+    let w = await A.api('/watchlist'); const i = w.findIndex(x => x.seg === ins.seg && x.id === ins.id);
+    if (i >= 0) w.splice(i, 1); else w.push({ seg: ins.seg, id: ins.id, sym: ins.sym });
+    await A.api('/watchlist', { method: 'POST', body: { list: w } }); inWatch = i < 0;
+    $('#star').textContent = inWatch ? '★ In watchlist' : '☆ Add to watchlist';
+  } catch (e) { A.toast(e.message, 'err'); }
+}
+function applySide() {
+  $('#sb').classList.toggle('on', side === 'BUY'); $('#ss').classList.toggle('on', side === 'SELL');
+  const g = $('#tgo'); g.className = 'btn ' + (side === 'BUY' ? 'g' : 'r'); g.style.padding = '14px'; g.textContent = (side === 'BUY' ? 'Buy ' : 'Sell ') + ins.sym;
+}
+async function loadPos() { try { await A.loadData(['funds', 'holdings', 'positions', 'orders']); } catch (e) { /* shown via order errors */ } if (ready) update(); }
+function avgOf() {
+  const h = A.holdRows().find(h => String(h.securityId) === ins.id && h.seg === ins.seg); if (h) return +h.avgCostPrice;
+  const p = A.posRows().find(p => String(p.securityId) === ins.id && p.exchangeSegment === ins.seg && p.q); return p ? p.cost : 0;
+}
+
+/* ---------- chart ---------- */
+const cv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+async function loadChart(refresh) {
+  const tok = ++chartTok, box = $('#chart'); if (!box) return;
+  if (!refresh) box.innerHTML = '<div class="empty">Loading chart…</div>';
+  try {
+    if (typeof LightweightCharts === 'undefined') throw new Error('Chart library failed to load. Refresh the page.');
+    const r = await A.api(`/chart?seg=${encodeURIComponent(ins.seg)}&id=${encodeURIComponent(ins.id)}&sym=${encodeURIComponent(ins.sym)}&r=${rangeKey}`);
+    if (tok !== chartTok) return;
+    lastC = r.c; chartSrc = r.src; drawChart(refresh); update();
+  } catch (e) {
+    if (tok !== chartTok || !$('#chart')) return;
+    if (refresh && chart) return;
+    if (chart) { chart.remove(); chart = null; } series = null; lastC = null;
+    $('#chart').innerHTML = `<div class="empty"><h3>Chart could not load</h3><div style="max-width:560px;margin:0 auto;line-height:1.5">${esc(e.message)}</div><br><button class="btn" id="retry">Retry</button></div>`;
+    $('#retry').onclick = () => loadChart();
+  }
+}
+const sma = (c, n) => { const o = []; let sum = 0; c.forEach((x, i) => { sum += x.close; if (i >= n) sum -= c[i - n].close; if (i >= n - 1) o.push({ time: x.time, value: sum / n }); }); return o; };
+function drawChart(refresh) {
+  const c = lastC, box = $('#chart'); if (!c || !c.length || !box) return;
+  const up = cv('--up'), dn = cv('--down'), ln = cv('--line'), intra = ['1D', '1W', '1M'].includes(rangeKey);
+  if (!refresh || !chart || !series) {
+    if (chart) { chart.remove(); chart = null; } box.innerHTML = '';
+    chart = LightweightCharts.createChart(box, { autoSize: true, layout: { background: { color: 'rgba(0,0,0,0)' }, textColor: cv('--mute'), fontFamily: 'Inter, system-ui, sans-serif' }, grid: { vertLines: { color: ln }, horzLines: { color: ln } }, rightPriceScale: { borderColor: ln }, timeScale: { borderColor: ln, timeVisible: intra, secondsVisible: false }, crosshair: { mode: 0 } });
+    const rising = c[c.length - 1].close >= c[0].open, lc = rising ? up : dn;
+    series = ctype === 'candle'
+      ? chart.addCandlestickSeries({ upColor: up, downColor: dn, borderVisible: false, wickUpColor: up, wickDownColor: dn })
+      : chart.addAreaSeries({ lineColor: lc, topColor: lc + '40', bottomColor: lc + '05', lineWidth: 2 });
+    chart.vs = ind.vol && c.some(x => x.volume > 0) ? chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol' }) : null;
+    if (chart.vs) chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
+    chart.sm = [];
+    if (ind.sma20) chart.sm.push([chart.addLineSeries({ color: '#f5a623', lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false }), 20]);
+    if (ind.sma50) chart.sm.push([chart.addLineSeries({ color: '#5367ff', lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false }), 50]);
+    const avg = avgOf(); if (avg) series.createPriceLine({ price: avg, color: cv('--blue'), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Your avg' });
+    chart.subscribeCrosshairMove(p => {
+      const d = p.seriesData && p.seriesData.get(series), el = $('#cinfo'); if (!el) return;
+      el.innerHTML = d ? (d.open != null ? `O ${num2(d.open)} &nbsp; H ${num2(d.high)} &nbsp; L ${num2(d.low)} &nbsp; C ${num2(d.close)}` : `Price ${num2(d.value)}`) : '';
+    });
+  }
+  series.setData(ctype === 'candle' ? c : c.map(x => ({ time: x.time, value: x.close })));
+  if (chart.vs) chart.vs.setData(c.map(x => ({ time: x.time, value: x.volume, color: (x.close >= x.open ? up : dn) + '66' })));
+  chart.sm.forEach(([s, n]) => s.setData(sma(c, n)));
+  if (!refresh) chart.timeScale().fitContent();
+}
+
+/* ---------- live panel ---------- */
+const rbar = (lo, hi, v) => { const p = lo && hi && v && hi > lo ? Math.min(100, Math.max(0, (v - lo) / (hi - lo) * 100)) : null; return `<div class="rbar"><i style="left:${p == null ? 50 : p}%;${p == null ? 'display:none' : ''}"></i></div>`; };
+function update() {
+  if (!ready || !$('#tpx')) return;
+  const t = A.T[KEY] || {}, c = A.chg(ins.seg, ins.id), f = v => (v ? num2(v) : '—');
+  $('#tpx').textContent = t.ltp ? inr(t.ltp) : '—';
+  $('#tchg').innerHTML = c ? `<span class="chg ${cl(c.abs)}">${c.abs >= 0 ? '▲' : '▼'} ${Math.abs(c.abs).toFixed(2)} (${pct(c.p)})</span> <span class="sub">Today</span>` : `<span class="sub">${t.ltp ? '' : 'Waiting for price…'}</span>`;
+  $('#src').textContent = (t.src ? ' · Price: ' + (t.src === 'dhan' ? 'Dhan live' : 'Yahoo (delayed)') : '') + (chartSrc ? ' · Chart: ' + chartSrc : '');
+  let per = '', pret = '';
+  if (lastC && lastC.length && rangeKey !== '1D') {
+    const hi = Math.max(...lastC.map(x => x.high)), lo = Math.min(...lastC.map(x => x.low)), ret = (lastC[lastC.length - 1].close - lastC[0].open) / lastC[0].open * 100;
+    per = `<div class="rbl"><span>${RLAB[rangeKey]} low <b class="num">${num2(lo)}</b></span><span>${RLAB[rangeKey]} high <b class="num">${num2(hi)}</b></span></div>${rbar(lo, hi, t.ltp)}`;
+    pret = `<div><small>${RLAB[rangeKey]} return</small><b class="${cl(ret)}">${pct(ret)}</b></div>`;
+  }
+  $('#perf').innerHTML = `<div class="rbl"><span>Today's low <b class="num">${f(t.low)}</b></span><span>Today's high <b class="num">${f(t.high)}</b></span></div>${rbar(t.low, t.high, t.ltp)}${per}
+    <div class="stats"><div><small>Open</small><b class="num">${f(t.open)}</b></div><div><small>Previous close</small><b class="num">${f(t.close)}</b></div><div><small>Volume</small><b class="num">${t.vol ? t.vol.toLocaleString('en-IN') : '—'}</b></div>${pret}</div>`;
+  const hs = A.holdRows().find(h => String(h.securityId) === ins.id && h.seg === ins.seg), ps = A.posRows().find(p => String(p.securityId) === ins.id && p.exchangeSegment === ins.seg && p.q), pb = $('#posbox');
+  let ph = '';
+  if (hs) ph += `<h3>Your holding</h3><div class="stats"><div><small>Quantity</small><b class="num">${hs.q}</b></div><div><small>Avg price</small><b class="num">${num2(hs.avgCostPrice)}</b></div><div><small>Invested</small><b class="num">${inr(hs.inv)}</b></div><div><small>Current value</small><b class="num">${hs.cur == null ? '—' : inr(hs.cur)}</b></div><div><small>Returns</small><b class="num ${cl(hs.pl)}">${hs.pl == null ? '—' : sgn(hs.pl) + inr(Math.abs(hs.pl)) + ' (' + pct(hs.plp) + ')'}</b></div><div><small>Today</small><b class="num ${cl(hs.day)}">${hs.day == null ? '—' : sgn(hs.day) + inr(Math.abs(hs.day))}</b></div></div>`;
+  if (ps) ph += `<h3 style="margin-top:${hs ? 22 : 0}px">Your position</h3><div class="stats"><div><small>Net quantity</small><b class="num">${ps.q}</b></div><div><small>Avg price</small><b class="num">${num2(ps.cost)}</b></div><div><small>Product</small><b>${esc(ps.productType)}</b></div><div><small>P&amp;L</small><b class="num ${cl(ps.tot)}">${sgn(ps.tot)}${inr(Math.abs(ps.tot))}</b></div></div>`;
+  pb.style.display = ph ? 'block' : 'none'; pb.innerHTML = ph;
+  const os = A.D.orders.filter(o => String(o.securityId) === ins.id).slice(0, 5), ob = $('#ordbox');
+  ob.style.display = os.length ? 'block' : 'none';
+  ob.innerHTML = os.length ? `<h3>Today's orders</h3><div class="mini">${A.tbl([{ h: 'Time', f: r => esc((r.createTime || '').slice(11, 19) || '—') }, { h: 'Side', f: A.side }, { h: 'Type', f: r => esc(r.orderType) }, { h: 'Qty', r: 1, f: r => (r.filledQty || 0) + '/' + r.quantity }, { h: 'Status', f: r => A.stat(r.orderStatus) }], os, ['', ''])}</div>` : '';
+  const ot = $('#to').value, p = ot === 'MARKET' || ot === 'STOP_LOSS_MARKET' ? t.ltp : +$('#tpr').value;
+  $('#tev').textContent = p ? inr(p * (+$('#tq').value || 0)) : '—';
+  const b = A.availBal(); $('#tbal').textContent = b == null ? '—' : inr(b);
+  if (hs && !$('#tp').dataset.touched) { $('#tp').value = 'CNC'; }
+}
+
+async function placeOrder() {
+  const ot = $('#to').value, q = Math.floor(+$('#tq').value), price = +$('#tpr').value, trig = +$('#ttr').value, prod = $('#tp').value;
+  if (!(q >= 1)) return A.toast('Enter a valid quantity.', 'err');
+  if ((ot === 'LIMIT' || ot === 'STOP_LOSS') && !(price > 0)) return A.toast('Enter a price.', 'err');
+  if (ot.startsWith('STOP') && !(trig > 0)) return A.toast('Enter a trigger price.', 'err');
+  const t = A.T[KEY] || {}, mkt = ot === 'MARKET' || ot === 'STOP_LOSS_MARKET', est = (mkt ? t.ltp : price) || 0;
+  const ok = await A.confirmDialog({ title: (side === 'BUY' ? 'Buy ' : 'Sell ') + ins.sym, lines: [['Quantity', q], ['Order type', ot.replace(/_/g, ' ')], ['Product', prod], ['Price', mkt ? 'Market' + (t.ltp ? ' (~' + inr(t.ltp) + ')' : '') : inr(price)], ['Approx. value', est ? inr(est * q) : '—']], ok: side === 'BUY' ? 'Place buy order' : 'Place sell order', cls: side === 'BUY' ? 'g' : 'r', note: 'This places a real order with Dhan.' });
+  if (!ok) return;
+  const b = $('#tgo'); b.disabled = true;
+  try {
+    const r = await A.api('/api/orders', { method: 'POST', body: { transactionType: side, exchangeSegment: ins.seg, productType: prod, orderType: ot, validity: $('#tv').value, securityId: ins.id, quantity: q, price, triggerPrice: trig } });
+    A.toast('Order ' + (r.orderStatus || 'sent') + (r.orderId ? ' · ID ' + r.orderId : ''), 'ok'); setTimeout(loadPos, 900);
+  } catch (e) { A.toast(e.message, 'err'); } finally { b.disabled = false; }
+}
+document.addEventListener('change', e => { if (e.target.id === 'tp') e.target.dataset.touched = '1'; });
+</script></body></html>

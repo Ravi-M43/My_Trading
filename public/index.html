@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>My Trading</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/app.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"}catch(e){}</script></head>
+<body><main id="app"></main>
+<script src="/assets/common.js"></script>
+<script>
+const A=App,{$,esc,inr,num2,sgn,pct,cl}=A;
+const INDICES=[{seg:'IDX_I',id:'13',sym:'NIFTY 50'},{seg:'IDX_I',id:'25',sym:'BANK NIFTY'},{seg:'IDX_I',id:'51',sym:'SENSEX'}];
+const QUICK=['RELIANCE','TCS','HDFCBANK','INFY','ICICIBANK','SBIN'];
+let loaded=false,error=null,wlist=[],name='';
+A.init('home').then(s=>{name=s.name||'';render()});
+async function load(){try{await A.loadData(['funds','holdings','positions','orders']);error=A.D.err}catch(e){error=e.message}loaded=true;render()}
+async function loadWatch(){try{wlist=await A.api('/watchlist');A.watch(wlist)}catch(e){}render()}
+async function saveWatch(){try{await A.api('/watchlist',{method:'POST',body:{list:wlist}});A.watch(wlist)}catch(e){A.toast(e.message,'err')}render()}
+async function quickAdd(sym){try{const r=await A.api('/search?q='+encodeURIComponent(sym));const h=r.find(x=>x.seg==='NSE_EQ'&&x.type==='EQUITY'&&x.sym.toUpperCase()===sym)||r[0];if(!h)throw new Error(sym+' not found');if(!wlist.some(w=>w.seg===h.seg&&w.id===h.id)){wlist.push({seg:h.seg,id:h.id,sym:h.sym});await saveWatch()}}catch(e){A.toast(e.message,'err')}}
+const greet=()=>{const h=new Date().getHours();return h<12?'Good morning':h<17?'Good afternoon':'Good evening'};
+function render(){
+  const H=A.holdRows(),S=A.holdSum(H),P=A.posRows(),pl=P.reduce((a,p)=>a+p.tot,0),bal=A.availBal(),ok=S.n&&S.priced>0,sk=loaded?'':' sk';
+  const oc=A.D.orders.slice(0,5);
+  $('#app').innerHTML=`<div class="page-h"><div><h1>${greet()}${name?', '+esc(name):''}</h1><div class="sub">${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div></div></div>
+  ${error?'<div class="banner err">'+esc(error)+' <a href="/settings.html" style="text-decoration:underline">Open settings</a></div>':''}
+  ${loaded&&S.missing?'<div class="banner">Waiting for a price for '+S.missing+' of '+S.n+' holding(s). They are left out of the totals until a price arrives.</div>':''}
+  <div class="card hero"><div class="k">Holdings value</div><div class="big num${sk}">${!loaded?'₹0,00,000.00':ok?inr(S.cur):(S.n?'—':inr(0))}</div>
+   <span class="chip">${ok?sgn(S.pl)+inr(Math.abs(S.pl))+' ('+pct(S.plp)+') overall':'Overall returns —'}</span>
+   <div class="row"><div><span>Invested</span><b class="num">${inr(S.inv)}</b></div><div><span>Today's holdings P&amp;L</span><b class="num">${ok?sgn(S.day)+inr(Math.abs(S.day)):'—'}</b></div><div><span>Today's position P&amp;L</span><b class="num">${sgn(pl)}${inr(Math.abs(pl))}</b></div><div><span>Available balance</span><b class="num">${bal==null?'—':inr(bal)}</b></div></div></div>
+  <h2 class="sec">Indices</h2><div class="grid g3">${INDICES.map(x=>{const c=A.chg(x.seg,x.id),p=A.px(x.seg,x.id);return `<div class="card idx"><div><div class="n">${x.sym}</div><div class="p num">${p?inr(p):'—'}</div><div class="sub ${cl(c&&c.abs)} num">${c?sgn(c.abs)+Math.abs(c.abs).toFixed(2)+' ('+pct(c.p)+')':'Waiting for price'}</div></div>${A.spark(x.seg,x.id,100,40)}</div>`}).join('')}</div>
+  <div class="cols sec"><div><h2>Open positions</h2>${posTable(P.filter(p=>p.q!==0).slice(0,6))}
+   <h2 class="sec">Recent orders</h2>${A.tbl([{h:'Time',f:r=>esc((r.createTime||'').slice(11,19)||'—')},{h:'Instrument',f:r=>A.nm(r)},{h:'Side',f:A.side},{h:'Qty',r:1,f:r=>(r.filledQty||0)+'/'+r.quantity},{h:'Status',f:r=>A.stat(r.orderStatus)}],oc,['No orders today','Orders you place will appear here.'])}</div>
+  <div><h2>Watchlist</h2><div class="card" style="padding:10px 14px">${wlist.length?wlist.map((w,i)=>`<div class="wl" ${A.goAttr(w.seg,w.id,w.sym)}><div><div class="sym">${esc(w.sym)}</div><div class="sub">${esc(w.seg)}</div></div>${A.spark(w.seg,w.id,70,28)}<span style="text-align:right">${A.quote(w.seg,w.id)}</span><button class="x" data-rm="${i}" aria-label="Remove">✕</button></div>`).join('')+'<div class="sub" style="padding:12px 6px 4px">Search any stock above to add more.</div>':'<div class="empty"><h3>Your watchlist is empty</h3>Search above, or add a popular stock:<div class="chips">'+QUICK.map(q=>'<button class="btn o sm" data-q="'+q+'">+ '+q+'</button>').join('')+'</div></div>'}</div></div></div>`;
+}
+function posTable(P){return A.tbl([{h:'Instrument',f:r=>A.nm(r)},{h:'Product',f:r=>'<span class="chip">'+esc(r.productType)+'</span>'},{h:'Net qty',r:1,f:r=>r.q},{h:'Avg price',r:1,f:r=>r.cost?A.num2(r.cost):'—'},{h:'LTP',r:1,f:r=>A.quote(r.exchangeSegment,r.securityId)},{h:'P&amp;L',r:1,f:r=>A.plc(r.tot)}],P,['No open positions','Your intraday and F&amp;O positions appear here.'],r=>A.goAttr(r.exchangeSegment,r.securityId,r.tradingSymbol))}
+$('#app').addEventListener('click',e=>{const q=e.target.closest('[data-q]'),x=e.target.closest('[data-rm]');if(q){q.disabled=true;quickAdd(q.dataset.q)}if(x){e.stopPropagation();wlist.splice(+x.dataset.rm,1);saveWatch()}});
+render();load();loadWatch();A.onTick(render);A.every(load,30000);
+</script></body></html>

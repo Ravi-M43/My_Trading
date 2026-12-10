@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>My Trading</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/app.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"}catch(e){}</script></head>
+<body><main id="app"></main>
+<script src="/assets/common.js"></script>
+<script>
+const A=App,{$,esc,inr}=A;
+let loaded=false,error=null;
+A.init('orders');
+async function load(){try{await A.loadData(['orders']);error=A.D.err}catch(e){error=e.message}loaded=true;render()}
+function render(){
+  const O=A.D.orders;
+  $('#app').innerHTML=`<div class="page-h"><div><h1>Orders</h1><div class="sub">${O.length} order${O.length===1?'':'s'} today</div></div><button class="btn o sm" id="rf">Refresh</button></div>${error?'<div class="banner err">'+esc(error)+'</div>':''}
+  ${loaded?A.tbl([{h:'Time',f:r=>esc((r.createTime||'').slice(11,19)||'—')},{h:'Instrument',f:r=>A.nm(r)},{h:'Side',f:A.side},{h:'Type',f:r=>esc(r.orderType+' · '+r.productType)},{h:'Qty',r:1,f:r=>(r.filledQty||0)+'/'+r.quantity},{h:'Price',r:1,f:r=>r.price?inr(r.price):'Market'},{h:'Avg traded',r:1,f:r=>r.averageTradedPrice?inr(r.averageTradedPrice):'—'},{h:'Status',f:r=>A.stat(r.orderStatus)+(r.omsErrorDescription&&r.orderStatus==='REJECTED'?'<div class="sub" style="max-width:220px;white-space:normal">'+esc(r.omsErrorDescription)+'</div>':'')},{h:'',r:1,f:r=>['PENDING','TRANSIT','PART_TRADED'].includes(r.orderStatus)?'<button class="btn o sm" data-cancel="'+esc(r.orderId)+'">Cancel</button>':''}],O,['No orders today','Orders you place will show here with live status.']):'<div class="card"><div class="sk" style="height:120px"></div></div>'}`;
+}
+$('#app').addEventListener('click',async e=>{if(e.target.id==='rf')return load();const b=e.target.closest('[data-cancel]');if(!b)return;b.disabled=true;try{await A.api('/api/orders/'+encodeURIComponent(b.dataset.cancel),{method:'DELETE'});A.toast('Order cancelled','ok');setTimeout(load,600)}catch(er){A.toast(er.message,'err');b.disabled=false}});
+render();load();A.every(load,15000);
+</script></body></html>

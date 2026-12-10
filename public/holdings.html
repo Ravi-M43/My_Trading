@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>My Trading</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/app.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"}catch(e){}</script></head>
+<body><main id="app"></main>
+<script src="/assets/common.js"></script>
+<script>
+const A=App,{$,esc,inr,num2,sgn,pct,cl}=A;
+let loaded=false,error=null;
+A.init('holdings');
+async function load(){try{await A.loadData(['holdings']);error=A.D.err}catch(e){error=e.message}loaded=true;render()}
+function render(){
+  const H=A.holdRows(),S=A.holdSum(H),ok=S.n&&S.priced>0;
+  $('#app').innerHTML=`<div class="page-h"><div><h1>Holdings</h1><div class="sub">${S.n} stock${S.n===1?'':'s'}</div></div><button class="btn o sm" id="csv">Download as CSV</button></div>
+  ${error?'<div class="banner err">'+esc(error)+'</div>':''}${loaded&&S.missing?'<div class="banner">Waiting for a price for '+S.missing+' of '+S.n+' holding(s). Their current value and returns are left blank and are not included in the totals.</div>':''}
+  <div class="grid g4" style="margin-bottom:22px"><div class="card kpi"><div class="k">Investment</div><div class="v num">${inr(S.inv)}</div></div><div class="card kpi"><div class="k">Current value</div><div class="v num">${ok?inr(S.cur):'—'}</div></div><div class="card kpi"><div class="k">Overall ${S.pl<0?'loss':'profit'}</div><div class="v num ${cl(S.pl)}">${ok?sgn(S.pl)+inr(Math.abs(S.pl)):'—'}</div><div class="s ${cl(S.pl)}">${ok?pct(S.plp):''}</div></div><div class="card kpi"><div class="k">Today's ${S.day<0?'loss':'profit'}</div><div class="v num ${cl(S.day)}">${ok?sgn(S.day)+inr(Math.abs(S.day)):'—'}</div></div></div>
+  ${loaded?A.tbl([{h:'Name',f:r=>A.nm(r,r.seg==='BSE_EQ'?'BSE':'NSE')},{h:'Quantity',r:1,f:r=>r.q},{h:'Avg price',r:1,f:r=>num2(r.avgCostPrice)},{h:'LTP',r:1,f:r=>A.quote(r.seg,r.securityId)},{h:'Investment',r:1,f:r=>num2(r.inv)},{h:'Current value',r:1,f:r=>r.cur==null?'—':num2(r.cur)},{h:'P&amp;L',r:1,f:r=>r.pl==null?'—':'<span class="'+cl(r.pl)+'">'+sgn(r.pl)+num2(Math.abs(r.pl))+'</span>'},{h:'P&amp;L %',r:1,f:r=>r.plp==null?'—':'<span class="'+cl(r.plp)+'">'+pct(r.plp)+'</span>'},{h:'Today',r:1,f:r=>r.day==null?'—':'<span class="'+cl(r.day)+'">'+sgn(r.day)+num2(Math.abs(r.day))+'</span>'}],H,['No holdings yet','Stocks you buy for delivery will appear here.'],r=>A.goAttr(r.seg,r.securityId,r.tradingSymbol)):'<div class="card"><div class="sk" style="height:120px"></div></div>'}
+  <div class="foot"><span>Click a stock to see its chart and trade. Rows without a price show — instead of a guess.</span></div>`;
+}
+$('#app').addEventListener('click',e=>{if(e.target.id!=='csv')return;const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"',rows=[['Name','Quantity','Avg price','LTP','Investment','Current value','P&L','P&L %']].concat(A.holdRows().map(h=>[h.tradingSymbol,h.q,h.avgCostPrice,h.ltp||'',h.inv.toFixed(2),h.cur==null?'':h.cur.toFixed(2),h.pl==null?'':h.pl.toFixed(2),h.plp==null?'':h.plp.toFixed(2)]));const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download='holdings.csv';a.click()});
+render();load();A.onTick(render);A.every(load,30000);
+</script></body></html>
